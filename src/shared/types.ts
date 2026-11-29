@@ -178,6 +178,11 @@ export interface ModificationCadre {
   > & { affectation?: Partial<Affectation> }
 }
 
+export interface SourceActive {
+  nom: string
+  inclus: boolean
+}
+
 export interface CadresubApi {
   chargerJeu: () => Promise<Jeu>
   choisirDossier: () => Promise<string | null>
@@ -195,4 +200,6 @@ export interface CadresubApi {
   resoudreConflit: (id: number, valeur: string) => Promise<Jeu>
   definirAgeRetraite: (age: number) => Promise<Jeu>
   sauvegarder: () => Promise<string | null>
+  sources: () => Promise<{ dossier: string | null; fichiers: SourceActive[] }>
+  definirSources: (exclues: string[]) => Promise<{ dossier: string | null; fichiers: SourceActive[] }>
 }

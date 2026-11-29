@@ -14,7 +14,9 @@ const api: CadresubApi = {
   restaurerBase: () => ipcRenderer.invoke('cadresub:restaurerBase'),
   resoudreConflit: (id, valeur) => ipcRenderer.invoke('cadresub:resoudreConflit', id, valeur),
   definirAgeRetraite: (age) => ipcRenderer.invoke('cadresub:definirAgeRetraite', age),
-  sauvegarder: () => ipcRenderer.invoke('cadresub:sauvegarder')
+  sauvegarder: () => ipcRenderer.invoke('cadresub:sauvegarder'),
+  sources: () => ipcRenderer.invoke('cadresub:sources'),
+  definirSources: (exclues) => ipcRenderer.invoke('cadresub:definirSources', exclues)
 }
 
 contextBridge.exposeInMainWorld('cadresub', api)

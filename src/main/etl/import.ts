@@ -415,11 +415,23 @@ function traiterReference(ctx: Contexte, ws: FeuilleLegere): void {
   }
 }
 
-/** Importe tous les classeurs d'un dossier. */
-export async function importerDossier(dossier: string): Promise<{ jeu: Jeu; rapport: RapportImport }> {
+/** Liste les classeurs source d'un dossier, triés par nom. */
+export function listerFichiersSource(dossier: string): string[] {
+  return fs.readdirSync(dossier)
+    .filter((f) => f.toLowerCase().endsWith('.xlsx') && !f.startsWith('~$'))
+    .sort((a, b) => a.localeCompare(b, 'fr'))
+}
+
+/** Importe tous les classeurs d'un dossier, sauf ceux explicitement exclus. */
+export async function importerDossier(
+  dossier: string,
+  exclues: readonly string[] = []
+): Promise<{ jeu: Jeu; rapport: RapportImport }> {
   const debut = Date.now()
   const ctx = nouveauContexte()
-  const fichiers = fs.readdirSync(dossier).filter((f) => f.toLowerCase().endsWith('.xlsx')).sort((a, b) => a.localeCompare(b, 'fr'))
+  const excluesNormalisees = new Set(exclues.map((f) => f.toLocaleLowerCase('fr')))
+  const fichiers = listerFichiersSource(dossier)
+    .filter((f) => !excluesNormalisees.has(f.toLocaleLowerCase('fr')))
 
   for (const fichier of fichiers) {
     const chemin = path.join(dossier, fichier)

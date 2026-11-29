@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Cadre, Jeu, RapportImport } from '@shared/types'
+import type { Cadre, Jeu, RapportImport, SourceActive } from '@shared/types'
 
 const CHEMINS: Record<string, React.ReactNode> = {
   recherche: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.6-3.6" /></>,
@@ -40,15 +40,18 @@ function Picto({
   )
 }
 
-type Filtre = 'TOUS' | 'DIRECTEUR' | 'SOUS_DIRECTEUR' | 'EN_POSTE' | 'CONFLITS'
+type Filtre = 'TOUS' | 'DIRECTEUR' | 'SOUS_DIRECTEUR' | 'ASSISTANT'
 
 const FILTRES: { cle: Filtre; libelle: string }[] = [
   { cle: 'TOUS', libelle: 'Tous' },
   { cle: 'DIRECTEUR', libelle: 'Directeurs' },
   { cle: 'SOUS_DIRECTEUR', libelle: 'Sous-directeurs' },
-  { cle: 'EN_POSTE', libelle: 'En poste' },
-  { cle: 'CONFLITS', libelle: 'À vérifier' }
+  { cle: 'ASSISTANT', libelle: 'Assistants' }
 ]
+
+function estAssistant(c: Cadre): boolean {
+  return /ASSIST/i.test(c.affectation?.poste ?? '')
+}
 
 interface ChampForm {
   cle: string
@@ -138,7 +141,13 @@ export default function App(): React.JSX.Element {
   const [confirmRestaurer, setConfirmRestaurer] = useState(false)
   const [message, setMessage] = useState('')
   const [occupe, setOccupe] = useState(false)
+  const [wilaya, setWilaya] = useState('')
+  const [wilayaOuvert, setWilayaOuvert] = useState(false)
+  const [sourcesOuvert, setSourcesOuvert] = useState(false)
+  const [sources, setSources] = useState<SourceActive[]>([])
+  const [sourcesCharge, setSourcesCharge] = useState(false)
   const grilleRef = useRef<HTMLElement | null>(null)
+  const wilayaRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     void window.cadresub.chargerJeu().then((j) => {
@@ -150,27 +159,75 @@ export default function App(): React.JSX.Element {
   const cadres = jeu?.cadres ?? []
   const cadre = cadres.find((c) => c.id === selection) ?? null
 
+  const wilayas = useMemo(() => {
+    const parCode = new Map<string, string>()
+    for (const s of jeu?.structures ?? []) if (s.codeWilaya) parCode.set(s.codeWilaya, s.nom)
+    return [...parCode.entries()]
+      .map(([code, nom]) => ({ code, nom }))
+      .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+  }, [jeu])
+
+  const wilayaParId = useMemo(() => {
+    const m = new Map<number, string>()
+    for (const s of jeu?.structures ?? []) if (s.codeWilaya) m.set(s.id, s.codeWilaya)
+    return m
+  }, [jeu])
+
+  const wilayaParNom = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const s of jeu?.structures ?? []) {
+      if (s.codeWilaya) m.set(s.nom.toLocaleLowerCase('fr'), s.codeWilaya)
+    }
+    return m
+  }, [jeu])
+
+  function codeWilaya(c: Cadre): string | null {
+    const id = c.affectation?.structureId
+    if (id != null && wilayaParId.has(id)) return wilayaParId.get(id) ?? null
+    const nom = c.affectation?.structureNom
+    return nom ? wilayaParNom.get(nom.toLocaleLowerCase('fr')) ?? null : null
+  }
+
   useEffect(() => {
     function clavier(e: KeyboardEvent): void {
-      if (e.key === 'Escape' && selection !== null) fermer()
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        if (sourcesOuvert) setSourcesOuvert(false)
+        else void ouvrirSources()
+        return
+      }
+      if (e.key === 'Escape') {
+        if (sourcesOuvert) setSourcesOuvert(false)
+        else if (wilayaOuvert) setWilayaOuvert(false)
+        else if (selection !== null) fermer()
+      }
     }
     window.addEventListener('keydown', clavier)
     return () => window.removeEventListener('keydown', clavier)
-  }, [selection])
+  }, [selection, sourcesOuvert, wilayaOuvert])
+
+  useEffect(() => {
+    if (!wilayaOuvert) return
+    function clicHors(e: MouseEvent): void {
+      if (wilayaRef.current && !wilayaRef.current.contains(e.target as Node)) setWilayaOuvert(false)
+    }
+    document.addEventListener('mousedown', clicHors)
+    return () => document.removeEventListener('mousedown', clicHors)
+  }, [wilayaOuvert])
 
   const visibles = useMemo(() => {
     const q = recherche.toLocaleLowerCase('fr').trim()
     return cadres.filter((c) => {
       if (q && !`${c.nomComplet} ${c.nomAr ?? ''} ${c.affectation?.structureNom ?? ''} ${c.affectation?.poste ?? ''}`.toLocaleLowerCase('fr').includes(q)) return false
+      if (wilaya && codeWilaya(c) !== wilaya) return false
       switch (filtre) {
         case 'DIRECTEUR': return c.affectation?.typePoste === 'DIRECTEUR'
         case 'SOUS_DIRECTEUR': return c.affectation?.typePoste === 'SOUS_DIRECTEUR'
-        case 'EN_POSTE': return c.enPoste
-        case 'CONFLITS': return c.nbConflits > 0
+        case 'ASSISTANT': return estAssistant(c)
         default: return true
       }
     })
-  }, [cadres, recherche, filtre])
+  }, [cadres, recherche, filtre, wilaya, wilayaParId, wilayaParNom])
 
   // AOS : les cartes n'apparaissent que lorsqu'elles entrent dans la zone visible.
   useEffect(() => {
@@ -216,6 +273,43 @@ export default function App(): React.JSX.Element {
     setSelection(null)
     setEdition(false)
     setConfirmSuppression(false)
+  }
+
+  async function ouvrirSources(): Promise<void> {
+    setSourcesOuvert(true)
+    setSourcesCharge(true)
+    try {
+      const etat = await window.cadresub.sources()
+      setSources(etat.fichiers)
+    } catch (e) {
+      setMessage(`Sources indisponibles : ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setSourcesCharge(false)
+    }
+  }
+
+  async function basculerSource(nom: string, inclus: boolean): Promise<void> {
+    const suivants = sources.map((s) => (s.nom === nom ? { ...s, inclus } : s))
+    setSources(suivants)
+    try {
+      setSources((await window.cadresub.definirSources(suivants.filter((s) => !s.inclus).map((s) => s.nom))).fichiers)
+    } catch (e) {
+      setMessage(`Enregistrement des sources impossible : ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  async function inclureTout(): Promise<void> {
+    setSources(sources.map((s) => ({ ...s, inclus: true })))
+    try {
+      setSources((await window.cadresub.definirSources([])).fichiers)
+    } catch (e) {
+      setMessage(`Enregistrement des sources impossible : ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  async function appliquerSources(): Promise<void> {
+    setSourcesOuvert(false)
+    await importer()
   }
 
   async function importer(): Promise<void> {
@@ -321,7 +415,7 @@ export default function App(): React.JSX.Element {
 
       <header className="en-tete">
         <div className="marque">
-          <img className="logo-img" src="./logo.svg" alt="Logo cadresub" />
+          <img className="logo-img" src="./cnas-logo.png" alt="Logo CNAS" />
           <div>
             <h1>cadresub</h1>
             <p>Cadres dirigeants · CNAS</p>
@@ -357,11 +451,10 @@ export default function App(): React.JSX.Element {
       )}
 
       <section className="statistiques">
-        <Stat valeur={cadres.length} libelle="Cadres" icone={<Picto nom="utilisateurs" taille={18} />} teinte="bleu" />
-        <Stat valeur={cadres.filter((c) => c.enPoste).length} libelle="En poste" icone={<Picto nom="valide" taille={18} />} teinte="menthe" />
-        <Stat valeur={jeu?.structures.length ?? 0} libelle="Structures" icone={<Picto nom="batiment" taille={18} />} teinte="ciel" />
-        <Stat valeur={jeu?.evenements.length ?? 0} libelle="Événements" icone={<Picto nom="horloge" taille={18} />} teinte="navy" />
-        <Stat valeur={jeu?.conflits.filter((c) => !c.resolu).length ?? 0} libelle="Conflits" icone={<Picto nom="bouclier" taille={18} />} teinte="alerte" />
+        <Stat valeur={cadres.length} libelle="Nombre des cadres" icone={<Picto nom="utilisateurs" taille={18} />} teinte="bleu" />
+        <Stat valeur={cadres.filter((c) => c.affectation?.typePoste === 'DIRECTEUR').length} libelle="Nombre de directeurs" icone={<Picto nom="fichier" taille={18} />} teinte="menthe" />
+        <Stat valeur={cadres.filter((c) => c.affectation?.typePoste === 'SOUS_DIRECTEUR').length} libelle="Nombre de sous-directeurs" icone={<Picto nom="batiment" taille={18} />} teinte="ciel" />
+        <Stat valeur={cadres.filter(estAssistant).length} libelle="Nombre d'assistants" icone={<Picto nom="utilisateurs" taille={18} />} teinte="navy" />
       </section>
 
       <div className="outils">
@@ -373,6 +466,44 @@ export default function App(): React.JSX.Element {
             value={recherche}
             onChange={(e) => setRecherche(e.target.value)}
           />
+        </div>
+        <div className="wilaya" ref={wilayaRef}>
+          <span>Wilaya</span>
+          <button
+            type="button"
+            className={`wilaya-bouton ${wilayaOuvert ? 'ouvert' : ''}`}
+            aria-haspopup="listbox"
+            aria-expanded={wilayaOuvert}
+            onClick={() => setWilayaOuvert((v) => !v)}
+          >
+            <span>{wilayas.find((w) => w.code === wilaya)?.nom ?? 'Toutes les wilayas'}</span>
+            <Picto nom="chevron" taille={13} className="chevron" />
+          </button>
+          {wilayaOuvert && (
+            <div className="wilaya-menu" role="listbox" aria-label="Choisir une wilaya">
+              <button
+                type="button"
+                role="option"
+                aria-selected={!wilaya}
+                className={`wilaya-option ${!wilaya ? 'active' : ''}`}
+                onClick={() => { setWilaya(''); setWilayaOuvert(false) }}
+              >
+                Toutes les wilayas
+              </button>
+              {wilayas.map((w) => (
+                <button
+                  key={w.code}
+                  type="button"
+                  role="option"
+                  aria-selected={wilaya === w.code}
+                  className={`wilaya-option ${wilaya === w.code ? 'active' : ''}`}
+                  onClick={() => { setWilaya(w.code); setWilayaOuvert(false) }}
+                >
+                  {w.nom}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="puces">
           {FILTRES.map((f) => (
@@ -418,6 +549,39 @@ export default function App(): React.JSX.Element {
         ))}
         {!visibles.length && <div className="vide">Aucun cadre ne correspond à votre recherche.</div>}
       </main>
+
+      {sourcesOuvert && (
+        <div className="voile" onMouseDown={(e) => { if (e.target === e.currentTarget) setSourcesOuvert(false) }}>
+          <div className="sources-panel" role="dialog" aria-modal="true" aria-label="Sources de données">
+            <div className="sources-entete">
+              <div>
+                <h2>Sources de données</h2>
+                <p>Cochez les classeurs à inclure dans l’import. Raccourci : Ctrl + Shift + T.</p>
+              </div>
+              <Icone titre="Fermer" onClick={() => setSourcesOuvert(false)}><Picto nom="fermer" taille={17} /></Icone>
+            </div>
+            <div className="sources-liste">
+              {sourcesCharge && <p className="rien">Chargement…</p>}
+              {!sourcesCharge && !sources.length && <p className="rien">Aucun classeur trouvé.</p>}
+              {!sourcesCharge && sources.map((s) => (
+                <label key={s.nom} className={`source ${s.inclus ? 'incluse' : 'exclue'}`}>
+                  <input type="checkbox" checked={s.inclus} onChange={(e) => void basculerSource(s.nom, e.target.checked)} />
+                  <span>{s.nom}</span>
+                  <em>{s.inclus ? 'Incluse' : 'Exclue'}</em>
+                </label>
+              ))}
+            </div>
+            <div className="sources-pied">
+              <span>{sources.filter((s) => !s.inclus).length} exclue(s)</span>
+              <button className="action" onClick={() => void inclureTout()}>Tout inclure</button>
+              <button className="action" onClick={() => setSourcesOuvert(false)}>Fermer</button>
+              <button className="action principale" onClick={() => void appliquerSources()} disabled={occupe || sourcesCharge}>
+                {occupe ? 'Import…' : 'Appliquer et réimporter'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {selection !== null && cadre && (
         <div className="voile" onMouseDown={(e) => { if (e.target === e.currentTarget) fermer() }}>

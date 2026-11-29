@@ -4,7 +4,10 @@ import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import ExcelJS from 'exceljs'
 import type { Affectation, Jeu, CadresubApi, ModificationCadre, RapportImport } from '@shared/types'
-import { importerDossier } from './etl/import'
+import { importerDossier, listerFichiersSource } from './etl/import'
+
+// Classeur fourni illisible (pas une archive ZIP valide) : exclu par défaut.
+const FICHIER_ILLISIBLE = 'Liste Nominative des Directeurs d_Agences et d_Etablissements CNAS.xlsx'
 
 const CANAL = {
   chargerJeu: 'cadresub:chargerJeu',
@@ -17,7 +20,9 @@ const CANAL = {
   restaurerBase: 'cadresub:restaurerBase',
   resoudreConflit: 'cadresub:resoudreConflit',
   definirAgeRetraite: 'cadresub:definirAgeRetraite',
-  sauvegarder: 'cadresub:sauvegarder'
+  sauvegarder: 'cadresub:sauvegarder',
+  sources: 'cadresub:sources',
+  definirSources: 'cadresub:definirSources'
 } as const
 
 function jeuVide(): Jeu {
@@ -60,6 +65,39 @@ function sauvegarderJeu(): string {
   return chemin
 }
 
+function fichierParametres(): string {
+  return path.join(app.getPath('userData'), 'cadresub-parametres.json')
+}
+
+function chargerSourcesExclues(): string[] {
+  try {
+    const chemin = fichierParametres()
+    if (!fs.existsSync(chemin)) return [FICHIER_ILLISIBLE]
+    const brut = JSON.parse(fs.readFileSync(chemin, 'utf8')) as { sourcesExclues?: unknown }
+    return Array.isArray(brut.sourcesExclues)
+      ? brut.sourcesExclues.filter((n): n is string => typeof n === 'string')
+      : [FICHIER_ILLISIBLE]
+  } catch {
+    return [FICHIER_ILLISIBLE]
+  }
+}
+
+let sourcesExclues = chargerSourcesExclues()
+
+function sauvegarderSourcesExclues(): void {
+  const chemin = fichierParametres()
+  fs.mkdirSync(path.dirname(chemin), { recursive: true })
+  fs.writeFileSync(chemin, JSON.stringify({ sourcesExclues }, null, 2), 'utf8')
+}
+
+function etatSources(): { dossier: string | null; fichiers: { nom: string; inclus: boolean }[] } {
+  const dossier = dossierParDefaut()
+  const fichiers = dossier
+    ? listerFichiersSource(dossier).map((nom) => ({ nom, inclus: !sourcesExclues.includes(nom) }))
+    : []
+  return { dossier, fichiers }
+}
+
 function dossierParDefaut(): string | null {
   // En production, les classeurs sont embarqués dans resources/data (hors asar).
   const candidats = app.isPackaged
@@ -77,7 +115,7 @@ function enregistrerHandlers(): void {
     return r.canceled || !r.filePaths.length ? null : r.filePaths[0]
   })
   ipcMain.handle(CANAL.importer, async (_e, dossier: string): Promise<RapportImport> => {
-    const resultat = await importerDossier(dossier)
+    const resultat = await importerDossier(dossier, sourcesExclues)
     jeu = resultat.jeu
     sauvegarderJeu()
     return resultat.rapport
@@ -111,10 +149,18 @@ function enregistrerHandlers(): void {
   ipcMain.handle(CANAL.restaurerBase, async (): Promise<RapportImport> => {
     const dossier = dossierParDefaut()
     if (!dossier) throw new Error('Dossier de données intégré introuvable.')
-    const resultat = await importerDossier(dossier)
+    const resultat = await importerDossier(dossier, sourcesExclues)
     jeu = resultat.jeu
     sauvegarderJeu()
     return resultat.rapport
+  })
+  ipcMain.handle(CANAL.sources, () => etatSources())
+  ipcMain.handle(CANAL.definirSources, (_e, exclues: string[]) => {
+    sourcesExclues = Array.isArray(exclues)
+      ? exclues.filter((n): n is string => typeof n === 'string')
+      : []
+    sauvegarderSourcesExclues()
+    return etatSources()
   })
   ipcMain.handle(CANAL.resoudreConflit, (_e, id: number, valeur: string): Jeu => {
     const conflit = jeu.conflits.find((x) => x.id === id)
@@ -214,7 +260,7 @@ app.whenReady().then(async () => {
     const dossier = dossierParDefaut()
     if (dossier) {
       try {
-        jeu = (await importerDossier(dossier)).jeu
+        jeu = (await importerDossier(dossier, sourcesExclues)).jeu
         sauvegarderJeu()
       } catch (e) {
         console.error('Import initial impossible :', e)
