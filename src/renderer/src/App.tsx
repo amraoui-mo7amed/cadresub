@@ -141,7 +141,7 @@ export default function App(): React.JSX.Element {
   const grilleRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
-    void window.kawadir.chargerJeu().then((j) => {
+    void window.cadresub.chargerJeu().then((j) => {
       setJeu(j)
       if (!j.cadres.length) setMessage('Bienvenue ! Importez les classeurs pour alimenter la base.')
     })
@@ -222,10 +222,10 @@ export default function App(): React.JSX.Element {
     setOccupe(true)
     setMessage('Import en cours…')
     try {
-      const dossier = (await window.kawadir.dossierParDefaut()) ?? (await window.kawadir.choisirDossier())
+      const dossier = (await window.cadresub.dossierParDefaut()) ?? (await window.cadresub.choisirDossier())
       if (!dossier) { setMessage('Import annulé.'); return }
-      const rapport: RapportImport = await window.kawadir.importer(dossier)
-      setJeu(await window.kawadir.chargerJeu())
+      const rapport: RapportImport = await window.cadresub.importer(dossier)
+      setJeu(await window.cadresub.chargerJeu())
       fermer()
       setMessage(`${rapport.message} ${rapport.cadres} cadres importés en ${rapport.dureeMs} ms.`)
     } catch (e) {
@@ -240,8 +240,8 @@ export default function App(): React.JSX.Element {
     setOccupe(true)
     setMessage('Restauration de la base d’origine…')
     try {
-      const rapport = await window.kawadir.restaurerBase()
-      setJeu(await window.kawadir.chargerJeu())
+      const rapport = await window.cadresub.restaurerBase()
+      setJeu(await window.cadresub.chargerJeu())
       fermer()
       setMessage(`Base restaurée : ${rapport.cadres} cadres, ${rapport.evenements} événements, ${rapport.conflits} conflits.`)
     } catch (e) {
@@ -256,7 +256,7 @@ export default function App(): React.JSX.Element {
     const v = (k: string): string => form[k] ?? ''
     const nul = (k: string): string | null => v(k) || null
     try {
-      setJeu(await window.kawadir.modifierCadre({
+      setJeu(await window.cadresub.modifierCadre({
         id: cadre.id,
         champs: {
           nom: v('nom'), prenom: v('prenom'), nomAr: nul('nomAr'),
@@ -278,13 +278,13 @@ export default function App(): React.JSX.Element {
 
   async function supprimer(): Promise<void> {
     if (!cadre) return
-    setJeu(await window.kawadir.supprimerCadre(cadre.id))
+    setJeu(await window.cadresub.supprimerCadre(cadre.id))
     fermer()
     setMessage('Cadre supprimé.')
   }
 
   async function resoudre(id: number, valeur: string): Promise<void> {
-    setJeu(await window.kawadir.resoudreConflit(id, valeur))
+    setJeu(await window.cadresub.resoudreConflit(id, valeur))
   }
 
   async function exporter(): Promise<void> {
@@ -307,7 +307,7 @@ export default function App(): React.JSX.Element {
       catSec: c.catSec ?? '', dateNaissance: formatDate(c.dateNaissance),
       enPoste: c.enPoste ? 'Oui' : 'Non', sources: c.sources.join(' ; '), conflits: c.nbConflits
     }))
-    const chemin = await window.kawadir.exporterExcel('kawadir-cadres.xlsx', 'Cadres', colonnes, lignes)
+    const chemin = await window.cadresub.exporterExcel('cadresub-cadres.xlsx', 'Cadres', colonnes, lignes)
     if (chemin) setMessage(`Export terminé : ${chemin}`)
   }
 
@@ -321,9 +321,9 @@ export default function App(): React.JSX.Element {
 
       <header className="en-tete">
         <div className="marque">
-          <img className="logo-img" src="./logo.svg" alt="Logo Kawadir" />
+          <img className="logo-img" src="./logo.svg" alt="Logo cadresub" />
           <div>
-            <h1>Kawadir</h1>
+            <h1>cadresub</h1>
             <p>Cadres dirigeants · CNAS</p>
           </div>
         </div>
@@ -331,7 +331,7 @@ export default function App(): React.JSX.Element {
           <button className="action" onClick={() => void exporter()} disabled={!cadres.length}>
             <Picto nom="telecharger" taille={15} /> Exporter
           </button>
-          <button className="action" onClick={() => void window.kawadir.sauvegarder().then((p) => p && setMessage(`Sauvegardé : ${p}`))}>
+          <button className="action" onClick={() => void window.cadresub.sauvegarder().then((p) => p && setMessage(`Sauvegardé : ${p}`))}>
             <Picto nom="sauvegarder" taille={15} /> Sauvegarder
           </button>
           <button className="action" onClick={() => setConfirmRestaurer(true)} disabled={occupe}>

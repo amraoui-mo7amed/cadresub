@@ -1,6 +1,6 @@
 {
-  "appId": "dz.cnas.kawadir",
-  "productName": "Kawadir",
+  "appId": "dz.cnas.cadresub",
+  "productName": "cadresub",
   "electronVersion": "43.8.13",
   "icon": "build/icon.ico",
   "directories": {

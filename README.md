@@ -1,6 +1,8 @@
-# Kawadir
+# cadresub
 
 Gestion des cadres dirigeants CNAS — application Electron/React avec import ETL des classeurs Excel et persistance locale.
+
+L'icône Windows (fenêtre, barre des tâches, installateur) utilise le logo officiel CNAS.
 
 ## Développement
 
@@ -21,7 +23,7 @@ npm run dist:x86
 
 Les installateurs sont générés dans `release/` :
 
-- `Kawadir Setup 1.0.0 x64.exe`
-- `Kawadir Setup 1.0.0 x86.exe`
+- `cadresub Setup 1.1.0 x64.exe`
+- `cadresub Setup 1.1.0 x86.exe`
 
 Les classeurs de `data/` sont embarqués comme `extraResources` et importés automatiquement au premier lancement.

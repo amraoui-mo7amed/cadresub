@@ -1,8 +1,8 @@
-import type { KawadirApi } from '@shared/types'
+import type { CadresubApi } from '@shared/types'
 
 declare global {
   interface Window {
-    kawadir: KawadirApi
+    cadresub: CadresubApi
   }
 }
 

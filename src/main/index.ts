@@ -3,21 +3,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import ExcelJS from 'exceljs'
-import type { Affectation, Jeu, KawadirApi, ModificationCadre, RapportImport } from '@shared/types'
+import type { Affectation, Jeu, CadresubApi, ModificationCadre, RapportImport } from '@shared/types'
 import { importerDossier } from './etl/import'
 
 const CANAL = {
-  chargerJeu: 'kawadir:chargerJeu',
-  choisirDossier: 'kawadir:choisirDossier',
-  importer: 'kawadir:importer',
-  dossierParDefaut: 'kawadir:dossierParDefaut',
-  exporterExcel: 'kawadir:exporterExcel',
-  modifierCadre: 'kawadir:modifierCadre',
-  supprimerCadre: 'kawadir:supprimerCadre',
-  restaurerBase: 'kawadir:restaurerBase',
-  resoudreConflit: 'kawadir:resoudreConflit',
-  definirAgeRetraite: 'kawadir:definirAgeRetraite',
-  sauvegarder: 'kawadir:sauvegarder'
+  chargerJeu: 'cadresub:chargerJeu',
+  choisirDossier: 'cadresub:choisirDossier',
+  importer: 'cadresub:importer',
+  dossierParDefaut: 'cadresub:dossierParDefaut',
+  exporterExcel: 'cadresub:exporterExcel',
+  modifierCadre: 'cadresub:modifierCadre',
+  supprimerCadre: 'cadresub:supprimerCadre',
+  restaurerBase: 'cadresub:restaurerBase',
+  resoudreConflit: 'cadresub:resoudreConflit',
+  definirAgeRetraite: 'cadresub:definirAgeRetraite',
+  sauvegarder: 'cadresub:sauvegarder'
 } as const
 
 function jeuVide(): Jeu {
@@ -28,7 +28,7 @@ function jeuVide(): Jeu {
 }
 
 function fichierJeu(): string {
-  return path.join(app.getPath('userData'), 'kawadir.json')
+  return path.join(app.getPath('userData'), 'cadresub.json')
 }
 
 let jeu: Jeu = jeuVide()
@@ -181,7 +181,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 1024,
     minHeight: 640,
-    title: 'Kawadir — Gestion des cadres dirigeants CNAS',
+    title: 'cadresub — Gestion des cadres dirigeants CNAS',
     icon: icone,
     autoHideMenuBar: true,
     webPreferences: {
@@ -203,7 +203,7 @@ function createWindow(): void {
   })
 }
 
-app.setAppUserModelId('dz.cnas.kawadir.v2')
+app.setAppUserModelId('dz.cnas.cadresub')
 
 app.whenReady().then(async () => {
   // Aucune barre de menu native (Fichier / Édition / Affichage…).
@@ -232,4 +232,4 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-export type { KawadirApi }
+export type { CadresubApi }

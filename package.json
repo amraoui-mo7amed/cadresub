@@ -1,8 +1,8 @@
 {
-  "name": "kawadir",
-  "productName": "Kawadir",
-  "version": "1.0.0",
-  "description": "Kawadir — Gestion des Cadres Dirigeants CNAS",
+  "name": "cadresub",
+  "productName": "cadresub",
+  "version": "1.1.0",
+  "description": "cadresub — Gestion des Cadres Dirigeants CNAS",
   "main": "./out/main/index.js",
   "author": "DRH CNAS",
   "private": true,
@@ -17,8 +17,8 @@
     "dist:x86": "electron-vite build && electron-builder --win --ia32 -c builder-ia32.json"
   },
   "build": {
-    "appId": "dz.cnas.kawadir",
-    "productName": "Kawadir",
+    "appId": "dz.cnas.cadresub",
+    "productName": "cadresub",
     "icon": "build/icon.ico",
     "directories": {
       "output": "release"

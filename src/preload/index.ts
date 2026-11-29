@@ -1,20 +1,20 @@
-// API exposée au renderer, conformément au contrat KawadirApi.
+// API exposée au renderer, conformément au contrat CadresubApi.
 import { contextBridge, ipcRenderer } from 'electron'
-import type { KawadirApi } from '@shared/types'
+import type { CadresubApi } from '@shared/types'
 
-const api: KawadirApi = {
-  chargerJeu: () => ipcRenderer.invoke('kawadir:chargerJeu'),
-  choisirDossier: () => ipcRenderer.invoke('kawadir:choisirDossier'),
-  importer: (dossier) => ipcRenderer.invoke('kawadir:importer', dossier),
-  dossierParDefaut: () => ipcRenderer.invoke('kawadir:dossierParDefaut'),
+const api: CadresubApi = {
+  chargerJeu: () => ipcRenderer.invoke('cadresub:chargerJeu'),
+  choisirDossier: () => ipcRenderer.invoke('cadresub:choisirDossier'),
+  importer: (dossier) => ipcRenderer.invoke('cadresub:importer', dossier),
+  dossierParDefaut: () => ipcRenderer.invoke('cadresub:dossierParDefaut'),
   exporterExcel: (nomFichier, titre, colonnes, lignes) =>
-    ipcRenderer.invoke('kawadir:exporterExcel', nomFichier, titre, colonnes, lignes),
-  modifierCadre: (m) => ipcRenderer.invoke('kawadir:modifierCadre', m),
-  supprimerCadre: (id) => ipcRenderer.invoke('kawadir:supprimerCadre', id),
-  restaurerBase: () => ipcRenderer.invoke('kawadir:restaurerBase'),
-  resoudreConflit: (id, valeur) => ipcRenderer.invoke('kawadir:resoudreConflit', id, valeur),
-  definirAgeRetraite: (age) => ipcRenderer.invoke('kawadir:definirAgeRetraite', age),
-  sauvegarder: () => ipcRenderer.invoke('kawadir:sauvegarder')
+    ipcRenderer.invoke('cadresub:exporterExcel', nomFichier, titre, colonnes, lignes),
+  modifierCadre: (m) => ipcRenderer.invoke('cadresub:modifierCadre', m),
+  supprimerCadre: (id) => ipcRenderer.invoke('cadresub:supprimerCadre', id),
+  restaurerBase: () => ipcRenderer.invoke('cadresub:restaurerBase'),
+  resoudreConflit: (id, valeur) => ipcRenderer.invoke('cadresub:resoudreConflit', id, valeur),
+  definirAgeRetraite: (age) => ipcRenderer.invoke('cadresub:definirAgeRetraite', age),
+  sauvegarder: () => ipcRenderer.invoke('cadresub:sauvegarder')
 }
 
-contextBridge.exposeInMainWorld('kawadir', api)
+contextBridge.exposeInMainWorld('cadresub', api)

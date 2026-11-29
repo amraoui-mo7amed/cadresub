@@ -178,7 +178,7 @@ export interface ModificationCadre {
   > & { affectation?: Partial<Affectation> }
 }
 
-export interface KawadirApi {
+export interface CadresubApi {
   chargerJeu: () => Promise<Jeu>
   choisirDossier: () => Promise<string | null>
   importer: (dossier: string) => Promise<RapportImport>
