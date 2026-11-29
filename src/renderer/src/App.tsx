@@ -157,7 +157,28 @@ export default function App(): React.JSX.Element {
   }, [])
 
   const cadres = jeu?.cadres ?? []
+  const structures = useMemo(() => jeu?.structures ?? [], [jeu])
   const cadre = cadres.find((c) => c.id === selection) ?? null
+
+  // Un seul directeur en poste par wilaya : les autres mentions de "directeur"
+  // (nominations anciennes, congés, établissements) ne sont pas comptées deux fois.
+  const directeursUniques = useMemo(() => {
+    const parWilaya = new Map<string, Cadre>()
+    for (const c of cadres) {
+      if (c.affectation?.typePoste !== 'DIRECTEUR') continue
+      const s = structures.find((x) => x.id === c.affectation?.structureId)
+      if (!s || s.type !== 'AGENCE' || !s.codeWilaya) continue
+      const actuel = parWilaya.get(s.codeWilaya)
+      const date = c.affectation?.dateOccupation ?? ''
+      if (!actuel || date > (actuel.affectation?.dateOccupation ?? '')) parWilaya.set(s.codeWilaya, c)
+    }
+    return [...parWilaya.values()]
+  }, [cadres, structures])
+
+  const idsDirecteursUniques = useMemo(
+    () => new Set(directeursUniques.map((c) => c.id)),
+    [directeursUniques]
+  )
 
   const wilayas = useMemo(() => {
     const parCode = new Map<string, string>()
@@ -221,13 +242,13 @@ export default function App(): React.JSX.Element {
       if (q && !`${c.nomComplet} ${c.nomAr ?? ''} ${c.affectation?.structureNom ?? ''} ${c.affectation?.poste ?? ''}`.toLocaleLowerCase('fr').includes(q)) return false
       if (wilaya && codeWilaya(c) !== wilaya) return false
       switch (filtre) {
-        case 'DIRECTEUR': return c.affectation?.typePoste === 'DIRECTEUR'
+        case 'DIRECTEUR': return idsDirecteursUniques.has(c.id)
         case 'SOUS_DIRECTEUR': return c.affectation?.typePoste === 'SOUS_DIRECTEUR'
         case 'ASSISTANT': return estAssistant(c)
         default: return true
       }
     })
-  }, [cadres, recherche, filtre, wilaya, wilayaParId, wilayaParNom])
+  }, [cadres, recherche, filtre, wilaya, wilayaParId, wilayaParNom, idsDirecteursUniques])
 
   // AOS : les cartes n'apparaissent que lorsqu'elles entrent dans la zone visible.
   useEffect(() => {
@@ -452,7 +473,7 @@ export default function App(): React.JSX.Element {
 
       <section className="statistiques">
         <Stat valeur={cadres.length} libelle="Nombre des cadres" icone={<Picto nom="utilisateurs" taille={18} />} teinte="bleu" />
-        <Stat valeur={cadres.filter((c) => c.affectation?.typePoste === 'DIRECTEUR').length} libelle="Nombre de directeurs" icone={<Picto nom="fichier" taille={18} />} teinte="menthe" />
+        <Stat valeur={directeursUniques.length} libelle="Nombre de directeurs" icone={<Picto nom="fichier" taille={18} />} teinte="menthe" />
         <Stat valeur={cadres.filter((c) => c.affectation?.typePoste === 'SOUS_DIRECTEUR').length} libelle="Nombre de sous-directeurs" icone={<Picto nom="batiment" taille={18} />} teinte="ciel" />
         <Stat valeur={cadres.filter(estAssistant).length} libelle="Nombre d'assistants" icone={<Picto nom="utilisateurs" taille={18} />} teinte="navy" />
       </section>

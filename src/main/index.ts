@@ -6,8 +6,11 @@ import ExcelJS from 'exceljs'
 import type { Affectation, Jeu, CadresubApi, ModificationCadre, RapportImport } from '@shared/types'
 import { importerDossier, listerFichiersSource } from './etl/import'
 
-// Classeur fourni illisible (pas une archive ZIP valide) : exclu par défaut.
-const FICHIER_ILLISIBLE = 'Liste Nominative des Directeurs d_Agences et d_Etablissements CNAS.xlsx'
+// Classeur illisible et ancienne copie des 11 wilayas (remplacée par la version "(1)").
+const SOURCES_EXCLUES_DEFAUT = [
+  'Liste Nominative des Directeurs d_Agences et d_Etablissements CNAS.xlsx',
+  'ETAT DES ONZES WILAYAS CREES.xlsx'
+]
 
 const CANAL = {
   chargerJeu: 'cadresub:chargerJeu',
@@ -72,13 +75,13 @@ function fichierParametres(): string {
 function chargerSourcesExclues(): string[] {
   try {
     const chemin = fichierParametres()
-    if (!fs.existsSync(chemin)) return [FICHIER_ILLISIBLE]
+    if (!fs.existsSync(chemin)) return [...SOURCES_EXCLUES_DEFAUT]
     const brut = JSON.parse(fs.readFileSync(chemin, 'utf8')) as { sourcesExclues?: unknown }
     return Array.isArray(brut.sourcesExclues)
-      ? brut.sourcesExclues.filter((n): n is string => typeof n === 'string')
-      : [FICHIER_ILLISIBLE]
+      ? [...new Set([...SOURCES_EXCLUES_DEFAUT, ...brut.sourcesExclues.filter((n): n is string => typeof n === 'string')])]
+      : [...SOURCES_EXCLUES_DEFAUT]
   } catch {
-    return [FICHIER_ILLISIBLE]
+    return [...SOURCES_EXCLUES_DEFAUT]
   }
 }
 

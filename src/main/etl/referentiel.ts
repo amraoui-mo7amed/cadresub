@@ -9,8 +9,8 @@ export interface Wilaya {
   alias: string[]
 }
 
-const SUD = new Set(['01', '03', '07', '08', '11', '30', '33', '37', '39', '47', '49', '50', '51', '52', '53', '54', '55', '56', '57', '58'])
-const HAUTS = new Set(['04', '05', '12', '14', '17', '19', '20', '28', '32', '34', '38', '40', '41', '43', '45'])
+const SUD = new Set(['01', '03', '07', '08', '11', '30', '33', '37', '39', '47', '49', '50', '51', '52', '53', '54', '55', '56', '57', '58', '59', '61', '69'])
+const HAUTS = new Set(['04', '05', '12', '14', '17', '19', '20', '28', '32', '34', '38', '40', '41', '43', '45', '60', '62', '64', '65', '66', '68'])
 
 const BRUT: [string, string, string, string[]][] = [
   ['01', 'Adrar', 'أدرار', []],
@@ -70,7 +70,19 @@ const BRUT: [string, string, string, string[]][] = [
   ['55', 'Touggourt', 'تقرت', []],
   ['56', 'Djanet', 'جانت', []],
   ['57', "El M'Ghair", 'المغير', ['ELMEGHAIER', 'ELMEGHAIR', 'ELMGHAIER']],
-  ['58', 'El Meniaa', 'المنيعة', ['ELMENEA', 'ELMENIA']]
+  ['58', 'El Meniaa', 'المنيعة', ['ELMENEA', 'ELMENIA']],
+  // 11 nouvelles wilayas (loi 26-06 / décret 26-206), codes 59 à 69.
+  ['59', 'Aflou', 'أفلو', ['AFLOU']],
+  ['60', 'Barika', 'بريكة', ['BARIKA', 'BRIKA']],
+  ['61', 'El Kantara', 'القنطرة', ['ELKANTARA', 'ELKENTARA', 'KANTARA', 'KENTARA']],
+  ['62', 'Bir El Ater', 'بئر العاتر', ['BIRELATER', 'BIRATER']],
+  ['63', 'El Aricha', 'العريشة', ['ELARICHA', 'ALARICHA', 'ARICHA']],
+  ['64', 'Ksar Chellala', 'قصر الشلالة', ['KSARCHELLALA', 'KASRCHELLALA', 'KASRECHELALA']],
+  ['65', 'Aïn Ouessara', 'عين وسارة', ['AINOUASSARA', 'AINOUESSARA', 'AINOUSSARA']],
+  ['66', 'Messaad', 'مسعد', ['MESSAD', 'MESSAAD']],
+  ['67', 'Ksar El Boukhari', 'قصر البخاري', ['KSARELBOUKHARI', 'KASRELBOUKHARI', 'KASELBOUKHARI']],
+  ['68', 'Bou Saâda', 'بوسعادة', ['BOUSAADA', 'BOUSSAADA', 'BOUSAIDA']],
+  ['69', 'El Abiodh Sidi Cheikh', 'الأبيض سيدي الشيخ', ['ELABIODHSIDICHEIKH', 'ELABIODSIDICHEIKH']]
 ]
 
 /** Lettres majuscules sans accents ni séparateurs. */
@@ -332,7 +344,16 @@ export function separerNom(complet: string): { nom: string; prenom: string } {
 }
 
 export function cleNom(nom: string, prenom: string): string {
-  return cleLettres(`${nom} ${prenom}`)
+  // Les classeurs répètent parfois le prénom dans la colonne "nom"
+  // (ex. "BOUAFFAR Noureddine Noureddine") : on ignore les doublons de mots.
+  const mots = `${nom} ${prenom}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .split(' ')
+    .filter(Boolean)
+  return [...new Set(mots)].join('')
 }
 
 export function similarite(a: string, b: string): number {

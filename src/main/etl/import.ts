@@ -252,7 +252,10 @@ function traiterEffectif(ctx: Contexte, d: LigneCadre, nature: Nature, source: s
   enregistrerSource(ctx, c, source, rang)
 
   const defaut: Affectation['typePoste'] = nature === 'EFFECTIF_DIR' || nature === 'EFFECTIF_AR' ? 'DIRECTEUR' : 'SOUS_DIRECTEUR'
-  const posteBrut = nature === 'EFFECTIF_DIR' && /CHARGEDETUDES|CHARGED humanitarian|D'ETUDES/i.test(d.poste) ? '' : d.poste
+  // Dans les listes de directeurs, « dernier poste occupé » peut mentionner un
+  // CES : ce n'est pas le poste actuel, sinon le directeur est classé à tort.
+  const clePoste = cleLettres(d.poste ?? '')
+  const posteBrut = nature === 'EFFECTIF_DIR' && /CHARGEDETUDES|ETUDES|^CES/.test(clePoste) ? '' : d.poste
   const np = normaliserPoste(posteBrut || null, defaut)
   const structure = resoudreStructure(d.structure || null, d.code || null)
   const reference = viderValeur(d.reference)
