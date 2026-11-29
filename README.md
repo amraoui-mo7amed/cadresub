@@ -23,7 +23,7 @@ npm run dist:x86
 
 Les installateurs sont générés dans `release/` :
 
-- `cadresub Setup 1.1.0 x64.exe`
-- `cadresub Setup 1.1.0 x86.exe`
+- `cadresub Setup 1.2.0 x64.exe`
+- `cadresub Setup 1.2.0 x86.exe`
 
 Les classeurs de `data/` sont embarqués comme `extraResources` et importés automatiquement au premier lancement.
