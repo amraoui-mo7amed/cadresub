@@ -46,7 +46,8 @@ const REGLES: Regle[] = [
   { fichier: /^BILANDESNOMINATIONSXLSX$/, feuille: /^FEUIL1$/, regle: { nature: 'IGNOREE', rang: 0, remarque: 'Doublon de la feuille 2026' } },
   { fichier: /^BILANDESNOMINATIONSXLSX$/, feuille: /^INTERIM$/, regle: { nature: 'INTERIM_SD', rang: 40 } },
   { fichier: /^BILANDESNOMINATIONSXLSX$/, regle: { nature: 'NOMINATION_SD', rang: 40 } },
-  { fichier: /^BILANDESNOMINATIONSDESDIRECTEURS/, feuille: /2012|2013/, regle: { nature: 'NOMINATION_SD', rang: 35 } },
+  // Toutes les feuilles de ce classeur concernent des directeurs, y compris
+  // 2012/2013 dont la colonne « Poste Concerné » contient des libellés S/D.
   { fichier: /^BILANDESNOMINATIONSDESDIRECTEURS/, regle: { nature: 'NOMINATION_DIR', rang: 40 } },
   { fichier: /^BILANDESCONFIRMATIONS/, regle: { nature: 'CONFIRMATION_SD', rang: 40 } },
 
@@ -81,7 +82,9 @@ const REGLES: Regle[] = [
   { fichier: /^ETATDESDIRECTEURSETSOUSDIRECTEUR/, feuille: /^FEUIL1$/, regle: { nature: 'IGNOREE', rang: 0, remarque: 'Feuille vide' } },
   { fichier: /^ETATDESDIRECTEURSETSOUSDIRECTEUR/, regle: { nature: 'EFFECTIF_MIXTE', rang: 80 } },
   { fichier: /^ETATDESSOUSDIRECTEUR/, feuille: /^FEUIL1$/, regle: { nature: 'IGNOREE', rang: 0, remarque: 'Feuille vide' } },
-  { fichier: /^ETATDESSOUSDIRECTEUR/, regle: { nature: 'EFFECTIF_MIXTE', rang: 79 } },
+  // Toutes les lignes de ce classeur sont des sous-directeurs, y compris
+  // celles dont la cellule « POSTE » contient « DIRECTEUR ».
+  { fichier: /^ETATDESSOUSDIRECTEUR/, regle: { nature: 'EFFECTIF_SD', rang: 79 } },
   { fichier: /^ETATDESCHARGESDELAGESTIONAUNIVEAUDESAGENCES/, feuille: /^FEUIL3$/, regle: { nature: 'IGNOREE', rang: 0, remarque: 'Feuille vide' } },
   { fichier: /^ETATDESCHARGESDELAGESTIONAUNIVEAUDESAGENCES/, regle: { nature: 'EFFECTIF_SD', rang: 86, interim: true } },
   { fichier: /^DRH/, regle: { nature: 'EFFECTIF_SD', rang: 70 } },
@@ -91,6 +94,9 @@ const REGLES: Regle[] = [
   { fichier: /^\u0627/, regle: { nature: 'EFFECTIF_AR', rang: 70 } },
 
   // --- Chargés d'études et nouvelles wilayas
+  // Feuilles exclues sur demande : nominations historiques / sans poste courant.
+  { fichier: /^ETATDESONZESWILAYASCREES/, feuille: /^2005$/, regle: { nature: 'IGNOREE', rang: 0, remarque: 'Feuille 20-05 exclue' } },
+  { fichier: /^ETATDESONZESWILAYASCREES/, feuille: /^DIRECTEURSSANSPOSTE$/, regle: { nature: 'IGNOREE', rang: 0, remarque: 'Feuille DIRECTEURS SANS POSTE exclue' } },
   { fichier: /^ETATDESONZEWILAYASCREES|^ETATDESONZESWILAYASCREES1XLSX$/, feuille: /11WILAYAS/, regle: { nature: 'EFFECTIF_DIR', rang: 86 } },
   { fichier: /^ETATDESONZESWILAYASCREES1XLSX$/, regle: { nature: 'CES', rang: 74 } },
   { fichier: /^ETATDESONZESWILAYASCREES/, feuille: /11WILAYAS/, regle: { nature: 'EFFECTIF_DIR', rang: 87 } },

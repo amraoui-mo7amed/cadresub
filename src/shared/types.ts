@@ -45,9 +45,14 @@ export interface Cadre {
   dateRetraite: string | null
   diplome: string | null
   catSec: string | null
+  numero: string | null
+  grade: string | null
+  age: string | null
+  agenceOrigine: string | null
   telephone: string | null
   dateConfirmation: string | null
   sanctions: string | null
+  /** « Dernier poste occupé » du fichier (historique). */
   postePrecedent: string | null
   boite: string | null
   observations: string | null
@@ -166,6 +171,10 @@ export interface ModificationCadre {
       | 'dateRetraite'
       | 'diplome'
       | 'catSec'
+      | 'numero'
+      | 'grade'
+      | 'age'
+      | 'agenceOrigine'
       | 'telephone'
       | 'dateConfirmation'
       | 'sanctions'

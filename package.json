@@ -1,7 +1,7 @@
 {
   "name": "cadresub",
   "productName": "cadresub",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "cadresub — Gestion des Cadres Dirigeants CNAS",
   "main": "./out/main/index.js",
   "author": "DRH CNAS",
@@ -30,7 +30,10 @@
       {
         "from": "data",
         "to": "data",
-        "filter": "**/*.xlsx"
+        "filter": [
+          "**/*.xlsx",
+          "!~$*"
+        ]
       },
       {
         "from": "build/icon.ico",

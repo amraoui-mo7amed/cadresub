@@ -40,17 +40,25 @@ function Picto({
   )
 }
 
-type Filtre = 'TOUS' | 'DIRECTEUR' | 'SOUS_DIRECTEUR' | 'ASSISTANT'
+type Filtre = 'TOUS' | 'DIRECTEUR' | 'SOUS_DIRECTEUR' | 'CES'
 
 const FILTRES: { cle: Filtre; libelle: string }[] = [
   { cle: 'TOUS', libelle: 'Tous' },
   { cle: 'DIRECTEUR', libelle: 'Directeurs' },
   { cle: 'SOUS_DIRECTEUR', libelle: 'Sous-directeurs' },
-  { cle: 'ASSISTANT', libelle: 'Assistants' }
+  { cle: 'CES', libelle: 'CES' }
 ]
 
-function estAssistant(c: Cadre): boolean {
-  return /ASSIST/i.test(c.affectation?.poste ?? '')
+// Le filtre CES et la statistique comptent les mêmes fiches : seulement les
+// postes littéralement écrits comme CES / chargé(e) d'études.
+// Aucun filtre « Assistants » : les autres fiches restent dans « Tous ».
+function estCES(c: Cadre): boolean {
+  const p = (c.affectation?.poste ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/['’]/g, '')
+  return /\bCES\b|CHARGE[E]?\s*DETUDES/.test(p)
 }
 
 interface ChampForm {
@@ -70,6 +78,12 @@ const CHAMPS_FORM: ChampForm[] = [
   { cle: 'dateRecrutement', libelle: 'Date de recrutement', type: 'date', groupe: 'identite' },
   { cle: 'dateRetraite', libelle: 'Date de retraite', type: 'date', groupe: 'identite' },
   { cle: 'catSec', libelle: 'Cat / Sect', type: 'text', groupe: 'identite' },
+  { cle: 'numero', libelle: 'N° (source)', type: 'text', groupe: 'identite' },
+  { cle: 'boite', libelle: 'N° boîte', type: 'text', groupe: 'identite' },
+  { cle: 'grade', libelle: 'Grade', type: 'text', groupe: 'identite' },
+  { cle: 'age', libelle: 'Âge', type: 'text', groupe: 'identite' },
+  { cle: 'agenceOrigine', libelle: "Agence d'origine", type: 'text', groupe: 'identite' },
+  { cle: 'postePrecedent', libelle: 'Dernier poste occupé', type: 'text', groupe: 'identite' },
   { cle: 'diplome', libelle: 'Diplôme', type: 'text', groupe: 'identite' },
   { cle: 'telephone', libelle: 'Téléphone', type: 'text', groupe: 'identite' },
   { cle: 'dateConfirmation', libelle: 'Confirmation', type: 'date', groupe: 'identite' },
@@ -99,6 +113,8 @@ function formulaire(c: Cadre): Record<string, string> {
     nom: c.nom, prenom: c.prenom, nomAr: c.nomAr ?? '', sexe: c.sexe ?? '',
     dateNaissance: c.dateNaissance ?? '', dateRecrutement: c.dateRecrutement ?? '',
     dateRetraite: c.dateRetraite ?? '', catSec: c.catSec ?? '', diplome: c.diplome ?? '',
+    numero: c.numero ?? '', boite: c.boite ?? '', grade: c.grade ?? '', age: c.age ?? '',
+    agenceOrigine: c.agenceOrigine ?? '', postePrecedent: c.postePrecedent ?? '',
     telephone: c.telephone ?? '', dateConfirmation: c.dateConfirmation ?? '',
     sanctions: c.sanctions ?? '', observations: c.observations ?? '', notes: c.notes ?? '',
     poste: c.affectation?.poste ?? '', structureNom: c.affectation?.structureNom ?? '',
@@ -244,7 +260,7 @@ export default function App(): React.JSX.Element {
       switch (filtre) {
         case 'DIRECTEUR': return idsDirecteursUniques.has(c.id)
         case 'SOUS_DIRECTEUR': return c.affectation?.typePoste === 'SOUS_DIRECTEUR'
-        case 'ASSISTANT': return estAssistant(c)
+        case 'CES': return estCES(c)
         default: return true
       }
     })
@@ -378,6 +394,8 @@ export default function App(): React.JSX.Element {
           sexe: (nul('sexe') ?? null) as Cadre['sexe'],
           dateNaissance: nul('dateNaissance'), dateRecrutement: nul('dateRecrutement'),
           dateRetraite: nul('dateRetraite'), catSec: nul('catSec'), diplome: nul('diplome'),
+          numero: nul('numero'), boite: nul('boite'), grade: nul('grade'), age: nul('age'),
+          agenceOrigine: nul('agenceOrigine'), postePrecedent: nul('postePrecedent'),
           telephone: nul('telephone'), dateConfirmation: nul('dateConfirmation'),
           sanctions: nul('sanctions'), observations: nul('observations'), notes: nul('notes'),
           enPoste: v('enPoste') === 'true',
@@ -405,21 +423,29 @@ export default function App(): React.JSX.Element {
   async function exporter(): Promise<void> {
     if (!jeu) return
     const colonnes = [
-      { titre: 'N°', cle: 'id', largeur: 7 },
+      { titre: 'N° (base)', cle: 'id', largeur: 7 },
+      { titre: 'N° (source)', cle: 'numero', largeur: 11 },
+      { titre: 'N° boîte', cle: 'boite', largeur: 10 },
       { titre: 'Nom et prénom', cle: 'nomComplet', largeur: 30 },
       { titre: 'Nom arabe', cle: 'nomAr', largeur: 26 },
       { titre: 'Poste', cle: 'poste', largeur: 22 },
+      { titre: 'Dernier poste occupé', cle: 'postePrecedent', largeur: 32 },
       { titre: 'Structure', cle: 'structure', largeur: 24 },
+      { titre: "Agence d'origine", cle: 'agenceOrigine', largeur: 20 },
       { titre: 'Cat/Sect', cle: 'catSec', largeur: 12 },
+      { titre: 'Grade', cle: 'grade', largeur: 10 },
+      { titre: 'Âge', cle: 'age', largeur: 9 },
       { titre: 'Naissance', cle: 'dateNaissance', largeur: 16 },
       { titre: 'En poste', cle: 'enPoste', largeur: 10 },
       { titre: 'Sources', cle: 'sources', largeur: 40 },
       { titre: 'Conflits', cle: 'conflits', largeur: 10 }
     ]
     const lignes = visibles.map((c) => ({
-      id: c.id, nomComplet: c.nomComplet, nomAr: c.nomAr ?? '',
-      poste: c.affectation?.poste ?? '', structure: c.affectation?.structureNom ?? '',
-      catSec: c.catSec ?? '', dateNaissance: formatDate(c.dateNaissance),
+      id: c.id, numero: c.numero ?? '', boite: c.boite ?? '', nomComplet: c.nomComplet, nomAr: c.nomAr ?? '',
+      poste: c.affectation?.poste ?? '', postePrecedent: c.postePrecedent ?? '',
+      structure: c.affectation?.structureNom ?? '', agenceOrigine: c.agenceOrigine ?? '',
+      catSec: c.catSec ?? '', grade: c.grade ?? '', age: c.age ?? '',
+      dateNaissance: formatDate(c.dateNaissance),
       enPoste: c.enPoste ? 'Oui' : 'Non', sources: c.sources.join(' ; '), conflits: c.nbConflits
     }))
     const chemin = await window.cadresub.exporterExcel('cadresub-cadres.xlsx', 'Cadres', colonnes, lignes)
@@ -475,7 +501,7 @@ export default function App(): React.JSX.Element {
         <Stat valeur={cadres.length} libelle="Nombre des cadres" icone={<Picto nom="utilisateurs" taille={18} />} teinte="bleu" />
         <Stat valeur={directeursUniques.length} libelle="Nombre de directeurs" icone={<Picto nom="fichier" taille={18} />} teinte="menthe" />
         <Stat valeur={cadres.filter((c) => c.affectation?.typePoste === 'SOUS_DIRECTEUR').length} libelle="Nombre de sous-directeurs" icone={<Picto nom="batiment" taille={18} />} teinte="ciel" />
-        <Stat valeur={cadres.filter(estAssistant).length} libelle="Nombre d'assistants" icone={<Picto nom="utilisateurs" taille={18} />} teinte="navy" />
+        <Stat valeur={cadres.filter(estCES).length} libelle="Nombre de CES" icone={<Picto nom="utilisateurs" taille={18} />} teinte="navy" />
       </section>
 
       <div className="outils">
@@ -558,6 +584,8 @@ export default function App(): React.JSX.Element {
               <span className="tag"><Picto nom="batiment" taille={11} /> {c.affectation?.structureNom ?? 'Structure inconnue'}</span>
             </div>
             <div className="carte-infos">
+              <span>Grade <b>{c.grade ?? '—'}</b></span>
+              <span>Âge <b>{c.age ?? '—'}</b></span>
               <span>Cat / Sect <b>{c.catSec ?? '—'}</b></span>
               <span>Naissance <b>{formatDate(c.dateNaissance)}</b></span>
               <span>Sources <b>{c.sources.length}</b></span>
@@ -726,9 +754,13 @@ function Sections({
   resoudre: (id: number, valeur: string) => Promise<void>
 }): React.JSX.Element {
   const identite: [string, string | null | undefined][] = [
-    ['Sexe', cadre.sexe], ['Naissance', formatDate(cadre.dateNaissance)],
+    ['N° (source)', cadre.numero], ['N° boîte', cadre.boite], ['Sexe', cadre.sexe],
+    ['Naissance', formatDate(cadre.dateNaissance)], ['Âge', cadre.age],
     ['Recrutement', formatDate(cadre.dateRecrutement)], ['Retraite', formatDate(cadre.dateRetraite)],
-    ['Cat / Sect', cadre.catSec], ['Diplôme', cadre.diplome], ['Téléphone', cadre.telephone],
+    ['Cat / Sect', cadre.catSec], ['Grade', cadre.grade],
+    ['Diplôme', cadre.diplome], ['Téléphone', cadre.telephone],
+    ["Agence d'origine", cadre.agenceOrigine],
+    ['Dernier poste occupé', cadre.postePrecedent],
     ['Confirmation', formatDate(cadre.dateConfirmation)], ['Sanctions', cadre.sanctions],
     ['Observations', cadre.observations], ['Notes', cadre.notes]
   ]

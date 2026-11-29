@@ -30,12 +30,29 @@ import {
 } from './referentiel'
 
 const CHAMPS_SUIVIS = [
-  'nom', 'prenom', 'nomAr', 'sexe', 'dateNaissance', 'dateRecrutement', 'dateRetraite',
-  'diplome', 'catSec', 'telephone', 'dateConfirmation', 'sanctions', 'postePrecedent',
-  'structureNom', 'poste', 'observations'
+  'nom', 'prenom', 'nomAr', 'sexe', 'numero', 'dateNaissance', 'dateRecrutement', 'dateRetraite',
+  'diplome', 'catSec', 'grade', 'age', 'telephone', 'dateConfirmation', 'sanctions',
+  'postePrecedent', 'agenceOrigine', 'structureNom', 'poste', 'observations'
 ] as const
 
 type ChampSuivi = (typeof CHAMPS_SUIVIS)[number]
+
+// Le N° est un index de ligne propre à chaque feuille : deux feuilles peuvent
+// donner des numéros différents pour la même personne sans que ce soit un conflit.
+const CHAMPS_SANS_CONFLIT = new Set<ChampSuivi>(['numero'])
+
+// Toutes les feuilles des classeurs de directeurs sont des sources de directeurs,
+// même quand une cellule littérale contient un libellé « S/D » historique.
+function estSourceDirecteur(nature: Nature): boolean {
+  return nature === 'NOMINATION_DIR' || nature === 'EFFECTIF_DIR' || nature === 'EFFECTIF_AR'
+}
+
+// Les classeurs de sous-directeurs sont des sources de sous-directeurs, même
+// si une cellule littérale contient « DIRECTEUR ».
+function estSourceSousDirecteur(nature: Nature): boolean {
+  return nature === 'NOMINATION_SD' || nature === 'INTERIM_SD' ||
+    nature === 'CONFIRMATION_SD' || nature === 'EFFECTIF_SD'
+}
 
 interface Fait {
   champ: ChampSuivi
@@ -63,6 +80,7 @@ interface CadreInterne {
   faits: Fait[]
   affectations: CandidatAffectation[]
   sources: string[]
+  lignesParSource: Map<string, number[]>
   rangs: Map<string, number>
   note: string | null
   boite: string | null
@@ -71,18 +89,21 @@ interface CadreInterne {
 interface Contexte {
   cadres: CadreInterne[]
   parCle: Map<string, CadreInterne>
+  /** Une personne peut être écrite en arabe dans une feuille et en français dans une autre. */
+  parDateStructure: Map<string, CadreInterne>
   evenements: Evenement[]
   conges: Conge[]
   sources: SourceFichier[]
   structures: Map<string, Structure>
+  codeParLigne: Map<string, string>
   erreurs: { fichier: string; erreur: string }[]
   fichiersLus: number
 }
 
 function nouveauContexte(): Contexte {
   return {
-    cadres: [], parCle: new Map(), evenements: [], conges: [], sources: [],
-    structures: new Map(), erreurs: [], fichiersLus: 0
+    cadres: [], parCle: new Map(), parDateStructure: new Map(), evenements: [], conges: [], sources: [],
+    structures: new Map(), codeParLigne: new Map(), erreurs: [], fichiersLus: 0
   }
 }
 
@@ -112,13 +133,33 @@ function trouverCadre(
   nom: string,
   prenom: string,
   nomAr: string,
-  dateNaissance: string | null
+  dateNaissance: string | null,
+  codeWilaya: string | null = null,
+  boite: string | null = null
 ): CadreInterne {
+  const enregistrer = (c: CadreInterne): CadreInterne => {
+    if (boite && !c.boite) c.boite = boite
+    if (dateNaissance && codeWilaya) {
+      const k = `${dateNaissance}|${codeWilaya}`
+      if (!ctx.parDateStructure.has(k)) ctx.parDateStructure.set(k, c)
+    }
+    return c
+  }
   const cle = nomAr && !nom
     ? 'AR' + cleArabe(nomAr)
     : 'FR' + cleNom(nom, prenom)
   const exact = ctx.parCle.get(cle)
-  if (exact) return exact
+  if (exact) return enregistrer(exact)
+
+  // Les listes arabes ne portent que le nom en arabe : on retrouve la même
+  // personne par date de naissance + agence, sans créer un doublon.
+  if (nomAr && !nom && dateNaissance && codeWilaya) {
+    const deja = ctx.parDateStructure.get(`${dateNaissance}|${codeWilaya}`)
+    if (deja) {
+      if (boite && !deja.boite) deja.boite = boite
+      return deja
+    }
+  }
 
   if (!nomAr && nom) {
     const n = cleLettres(nom)
@@ -137,23 +178,30 @@ function trouverCadre(
         c.cle = cle
       }
       ctx.parCle.set(cle, c)
-      return c
+      return enregistrer(c)
     }
   }
 
   const c: CadreInterne = {
-    id: ctx.cadres.length + 1, cle, faits: [], affectations: [], sources: [], rangs: new Map(),
-    note: null, boite: null
+    id: ctx.cadres.length + 1, cle, faits: [], affectations: [], sources: [], lignesParSource: new Map(), rangs: new Map(),
+    note: null, boite: boite || null
   }
   ctx.cadres.push(c)
   ctx.parCle.set(cle, c)
-  return c
+  return enregistrer(c)
 }
 
 function enregistrerSource(ctx: Contexte, c: CadreInterne, source: string, rang: number): void {
   if (!c.sources.includes(source)) c.sources.push(source)
   const old = c.rangs.get(c.cle) ?? -1
   if (rang > old) c.rangs.set(c.cle, rang)
+}
+
+function enregistrerLigne(ctx: Contexte, c: CadreInterne, source: string, ligne: number, code: string): void {
+  const lignes = c.lignesParSource.get(source) ?? []
+  if (!lignes.includes(ligne)) lignes.push(ligne)
+  c.lignesParSource.set(source, lignes)
+  if (code) ctx.codeParLigne.set(`${source}#${ligne}`, code)
 }
 
 function viderValeur(s: string | null | undefined): string | null {
@@ -165,6 +213,7 @@ function viderValeur(s: string | null | undefined): string | null {
 interface LigneCadre {
   nom: string
   prenom: string
+  boite: string
   nomComplet: string
   nomAr: string
   structure: string
@@ -199,7 +248,10 @@ interface LigneCadre {
   situation: string
   nbCandidats: string
   postePrecedent: string
+  agenceOrigine: string
   grade: string
+  age: string
+  numero: string
 }
 
 /** Extrait les champs utiles d'une ligne selon la table détectée. */
@@ -220,14 +272,14 @@ function lireLigne(table: TableFeuille, ligne: LigneFeuille, nature: Nature): Li
   prenom = motsPrenom.filter((m, i) => i === 0 || m.toLowerCase() !== motsPrenom[i - 1].toLowerCase()).join(' ')
   const catSec = normaliserCatSec(get('CATSEC')) ?? get('CATSEC')
   const sexe = get('SEXE_M') ? 'M' : get('SEXE_F') ? 'F' : null
-  const poste = get('POSTE')
+  // Quand la feuille a une colonne « poste actuel », c'est elle qui fait foi :
+  // « dernier poste occupé » est uniquement l'historique (ex. ALLAMI Said,
+  // ancien directeur devenu assistant). Sans colonne courante, on garde `POSTE`.
+  const poste = table.colonnes.has('POSTE_ACTUEL') ? get('POSTE_ACTUEL') : get('POSTE')
   const reference = valeurs(table, ligne, 'REFERENCE')
-  let structure = get('STRUCTURE')
-  if (nature === 'EFFECTIF_DIR' && /ONZES|11WILAYAS/.test(table.nom) && get('WILAYA_ORIGINE')) {
-    // rectangle « agence d'origine » inutile pour l'affectation courante
-  }
+  const structure = get('STRUCTURE')
   return {
-    nom, prenom, nomComplet: complet, nomAr, structure, code: get('CODE'),
+    nom, prenom, nomComplet: complet, nomAr, structure, boite: get('BOITE'), code: get('CODE'),
     poste, catSec: catSec ?? '', dateNaissance: get('DATE_NAISSANCE'),
     dateRecrutement: get('DATE_RECRUTEMENT'), dateRetraite: get('DATE_RETRAITE'),
     dateOccupation: get('DATE_OCCUPATION'), diplome: get('DIPLOME'), reference,
@@ -240,55 +292,67 @@ function lireLigne(table: TableFeuille, ligne: LigneFeuille, nature: Nature): Li
     dateDepart: get('DATE_DEPART'), dateRetour: get('DATE_RETOUR'),
     finInterim1: get('FIN_INTERIM_1'), finInterim2: get('FIN_INTERIM_2'),
     dureeInterim: get('DUREE_INTERIM'), situation: get('SITUATION'),
-    nbCandidats: get('NB_CANDIDATS'), postePrecedent: get('WILAYA_ORIGINE'),
-    grade: get('GRADE')
+    nbCandidats: get('NB_CANDIDATS'),
+    // Chaque champ provient d'une colonne du fichier ; aucune valeur n'est déduite.
+    postePrecedent: get('POSTE'), agenceOrigine: get('WILAYA_ORIGINE'),
+    grade: get('GRADE'), age: get('AGE'), numero: get('NUMERO')
   }
 }
 
 /** Ajoute un cadre / une affectation à partir d'une ligne d'effectif. */
-function traiterEffectif(ctx: Contexte, d: LigneCadre, nature: Nature, source: string, rang: number): void {
+function traiterEffectif(ctx: Contexte, d: LigneCadre, nature: Nature, source: string, rang: number): CadreInterne {
   const dateNaissance = versIsoDate(d.dateNaissance)
-  const c = trouverCadre(ctx, d.nom, d.prenom, d.nomAr, dateNaissance)
+  const structure = resoudreStructure(d.structure || null, d.code || null)
+  const c = trouverCadre(ctx, d.nom, d.prenom, d.nomAr, dateNaissance, structure?.codeWilaya ?? null, d.boite || null)
   enregistrerSource(ctx, c, source, rang)
 
-  const defaut: Affectation['typePoste'] = nature === 'EFFECTIF_DIR' || nature === 'EFFECTIF_AR' ? 'DIRECTEUR' : 'SOUS_DIRECTEUR'
-  // Dans les listes de directeurs, « dernier poste occupé » peut mentionner un
-  // CES : ce n'est pas le poste actuel, sinon le directeur est classé à tort.
-  const clePoste = cleLettres(d.poste ?? '')
-  const posteBrut = nature === 'EFFECTIF_DIR' && /CHARGEDETUDES|ETUDES|^CES/.test(clePoste) ? '' : d.poste
-  const np = normaliserPoste(posteBrut || null, defaut)
-  const structure = resoudreStructure(d.structure || null, d.code || null)
+  // Aucune valeur n'est inventée : si la cellule est vide, le champ reste vide.
+  // « Fonction » est une cellule littérale des listes de directeurs.
+  const posteBrut = viderValeur(d.poste) ?? (
+    nature === 'EFFECTIF_DIR' || nature === 'EFFECTIF_SD' ? viderValeur(d.fonctionInterim) : null
+  )
+  // Le rôle interne est déduit de la nature de la feuille, jamais affiché
+  // comme un poste inventé : le libellé affiché reste la cellule littérale.
+  const estDirecteur = estSourceDirecteur(nature)
+  const estSousDirecteur = estSourceSousDirecteur(nature)
+  const defaut = estDirecteur ? 'DIRECTEUR' : estSousDirecteur ? 'SOUS_DIRECTEUR' : undefined
+  const np = normaliserPoste(posteBrut, defaut)
   const reference = viderValeur(d.reference)
 
   ajouterFait(c, 'nom', d.nom, source, rang)
   ajouterFait(c, 'prenom', d.prenom, source, rang)
   ajouterFait(c, 'nomAr', d.nomAr, source, rang)
   ajouterFait(c, 'sexe', d.sexe, source, rang)
+  ajouterFait(c, 'numero', d.numero, source, rang)
   ajouterFait(c, 'dateNaissance', dateNaissance, source, rang)
   ajouterFait(c, 'dateRecrutement', versIsoDate(d.dateRecrutement), source, rang)
   ajouterFait(c, 'dateRetraite', versIsoDate(d.dateRetraite), source, rang)
   ajouterFait(c, 'diplome', d.diplome, source, rang)
   ajouterFait(c, 'catSec', d.catSec, source, rang)
+  ajouterFait(c, 'grade', d.grade, source, rang)
+  ajouterFait(c, 'age', d.age, source, rang)
   ajouterFait(c, 'telephone', d.telephone, source, rang)
   ajouterFait(c, 'sanctions', d.sanctions, source, rang)
   ajouterFait(c, 'dateConfirmation', versIsoDate(d.dateConfirmation), source, rang)
-  ajouterFait(c, 'structureNom', structure?.nom ?? d.structure, source, rang)
-  ajouterFait(c, 'poste', np?.libelle ?? d.poste, source, rang)
+  ajouterFait(c, 'structureNom', viderValeur(d.structure), source, rang)
+  ajouterFait(c, 'poste', posteBrut, source, rang)
   ajouterFait(c, 'observations', d.observations, source, rang)
   if (structure) enregistrerStructure(ctx, structure)
-  if (d.postePrecedent) ajouterFait(c, 'postePrecedent', d.postePrecedent, source, rang)
+  ajouterFait(c, 'postePrecedent', d.postePrecedent, source, rang)
+  ajouterFait(c, 'agenceOrigine', d.agenceOrigine, source, rang)
 
   c.affectations.push({
-    structureNom: structure?.nom ?? viderValeur(d.structure),
-    posteBrut: np?.libelle ?? viderValeur(d.poste),
+    structureNom: viderValeur(d.structure),
+    posteBrut,
     domaine: np?.domaine ?? null,
     posteCode: np?.code ?? null,
-    typePoste: np?.type ?? defaut,
+    typePoste: defaut ?? np?.type ?? 'AUTRE',
     dateOccupation: versIsoDate(d.dateOccupation) ?? versIsoDate(d.dateNomination),
     reference,
     interimaire: /INTERIM/i.test(d.interimaire) || /INTÉRIM|INTERIM/i.test(d.situation),
     source, rang
   })
+  return c
 }
 
 function enregistrerStructure(ctx: Contexte, s: { cle: string; nom: string; nomAr: string | null; codeWilaya: string | null; type: Structure['type']; region: Structure['region'] }): void {
@@ -303,20 +367,28 @@ function idStructure(ctx: Contexte, s: { cle: string } | null): number | null {
 
 function traiterEvenement(
   ctx: Contexte, d: LigneCadre, nature: Nature, source: string, rang: number, feuille: string
-): void {
+): CadreInterne {
   const dateNaissance = versIsoDate(d.dateNaissance)
-  const c = trouverCadre(ctx, d.nom, d.prenom, d.nomAr, dateNaissance)
+  const structure = resoudreStructure(d.structure || null, d.code || null)
+  const c = trouverCadre(ctx, d.nom, d.prenom, d.nomAr, dateNaissance, structure?.codeWilaya ?? null, d.boite || null)
   enregistrerSource(ctx, c, source, rang)
   ajouterFait(c, 'nom', d.nom, source, rang)
   ajouterFait(c, 'prenom', d.prenom, source, rang)
   ajouterFait(c, 'nomAr', d.nomAr, source, rang)
   ajouterFait(c, 'sexe', d.sexe, source, rang)
+  ajouterFait(c, 'numero', d.numero, source, rang)
   ajouterFait(c, 'dateNaissance', dateNaissance, source, rang)
   ajouterFait(c, 'catSec', d.catSec, source, rang)
+  ajouterFait(c, 'grade', d.grade, source, rang)
+  ajouterFait(c, 'age', d.age, source, rang)
+  ajouterFait(c, 'postePrecedent', d.postePrecedent, source, rang)
+  ajouterFait(c, 'agenceOrigine', d.agenceOrigine, source, rang)
   ajouterFait(c, 'observations', d.observations, source, rang)
-  const structure = resoudreStructure(d.structure || null, d.code || null)
   if (structure) enregistrerStructure(ctx, structure)
-  const np = normaliserPoste(d.poste || null, nature === 'NOMINATION_DIR' ? 'DIRECTEUR' : 'SOUS_DIRECTEUR')
+  const estDirecteur = estSourceDirecteur(nature)
+  const estSousDirecteur = estSourceSousDirecteur(nature)
+  const defaut = estDirecteur ? 'DIRECTEUR' : estSousDirecteur ? 'SOUS_DIRECTEUR' : undefined
+  const np = normaliserPoste(d.poste || null, defaut)
   const date = versIsoDate(
     nature === 'CONFIRMATION_SD' ? d.dateConfirmation : d.dateNomination || d.dateConfirmation
   )
@@ -324,11 +396,11 @@ function traiterEvenement(
   const reference = viderValeur(d.decision || d.reference)
 
   c.affectations.push({
-    structureNom: structure?.nom ?? viderValeur(d.structure),
-    posteBrut: np?.libelle ?? viderValeur(d.poste),
+    structureNom: viderValeur(d.structure),
+    posteBrut: viderValeur(d.poste),
     domaine: np?.domaine ?? null,
     posteCode: np?.code ?? null,
-    typePoste: np?.type ?? 'SOUS_DIRECTEUR',
+    typePoste: defaut ?? np?.type ?? 'AUTRE',
     dateOccupation: date,
     reference,
     interimaire: nature === 'INTERIM_SD',
@@ -343,7 +415,7 @@ function traiterEvenement(
     date, annee,
     structureId: idStructure(ctx, structure),
     structureNom: structure?.nom ?? viderValeur(d.structure),
-    poste: np?.libelle ?? viderValeur(d.poste),
+    poste: viderValeur(d.poste),
     domaine: np?.domaine ?? null,
     catSec: viderValeur(d.catSec),
     motif: null,
@@ -357,6 +429,7 @@ function traiterEvenement(
     observations: viderValeur(d.observations),
     source
   })
+  return c
 }
 
 function anneeDepuisFeuille(feuille: string): number | null {
@@ -364,15 +437,21 @@ function anneeDepuisFeuille(feuille: string): number | null {
   return m ? +m[1] : null
 }
 
-function traiterConge(ctx: Contexte, d: LigneCadre, source: string, rang: number, feuille: string): void {
-  const c = trouverCadre(ctx, d.nom, d.prenom, d.nomAr, versIsoDate(d.dateNaissance))
+function traiterConge(ctx: Contexte, d: LigneCadre, source: string, rang: number, feuille: string): CadreInterne {
+  const dateNaissance = versIsoDate(d.dateNaissance)
+  const structure = resoudreStructure(d.structure || null, d.code || null)
+  const c = trouverCadre(ctx, d.nom, d.prenom, d.nomAr, dateNaissance, structure?.codeWilaya ?? null, d.boite || null)
   enregistrerSource(ctx, c, source, rang)
   ajouterFait(c, 'nom', d.nom, source, rang)
   ajouterFait(c, 'prenom', d.prenom, source, rang)
   ajouterFait(c, 'nomAr', d.nomAr, source, rang)
-  ajouterFait(c, 'dateNaissance', versIsoDate(d.dateNaissance), source, rang)
+  ajouterFait(c, 'numero', d.numero, source, rang)
+  ajouterFait(c, 'dateNaissance', dateNaissance, source, rang)
+  ajouterFait(c, 'grade', d.grade, source, rang)
+  ajouterFait(c, 'age', d.age, source, rang)
+  ajouterFait(c, 'postePrecedent', d.postePrecedent, source, rang)
+  ajouterFait(c, 'agenceOrigine', d.agenceOrigine, source, rang)
   ajouterFait(c, 'telephone', d.telephone, source, rang)
-  const structure = resoudreStructure(d.structure || null, d.code || null)
   if (structure) enregistrerStructure(ctx, structure)
   const depart = versIsoDate(d.dateDepart)
   ctx.conges.push({
@@ -393,6 +472,7 @@ function traiterConge(ctx: Contexte, d: LigneCadre, source: string, rang: number
     observations: viderValeur(d.observations),
     source
   })
+  return c
 }
 
 interface FeuilleLegere {
@@ -416,6 +496,89 @@ function traiterReference(ctx: Contexte, ws: FeuilleLegere): void {
       if (s) enregistrerStructure(ctx, s)
     }
   }
+}
+
+/** Fusionne les listes arabes avec la liste française du même classeur. */
+function fusionnerListesArabes(ctx: Contexte): void {
+  const remplacements = new Map<number, number>()
+  const aSupprimer = new Set<CadreInterne>()
+  const parLigne = new Map<string, CadreInterne>()
+  for (const c of ctx.cadres) {
+    for (const [source, lignes] of c.lignesParSource) {
+      for (const n of lignes) parLigne.set(`${source}#${n}`, c)
+    }
+  }
+
+  const lignesDe = (source: string): number[] => {
+    const lignes = new Set<number>()
+    for (const c of ctx.cadres) for (const n of c.lignesParSource.get(source) ?? []) lignes.add(n)
+    return [...lignes].sort((a, b) => a - b)
+  }
+  const codeDe = (source: string, ligne: number): string => ctx.codeParLigne.get(`${source}#${ligne}`) ?? ''
+
+  const fusionner = (src: CadreInterne, cible: CadreInterne): void => {
+    if (aSupprimer.has(src) || aSupprimer.has(cible)) return
+    cible.faits.push(...src.faits)
+    cible.affectations.push(...src.affectations)
+    for (const s of src.sources) if (!cible.sources.includes(s)) cible.sources.push(s)
+    for (const [cle, rang] of src.rangs) if (rang > (cible.rangs.get(cle) ?? -1)) cible.rangs.set(cle, rang)
+    cible.note = cible.note ?? src.note
+    cible.boite = cible.boite ?? src.boite
+    for (const [cle, c] of ctx.parCle) if (c === src) ctx.parCle.set(cle, cible)
+    remplacements.set(src.id, cible.id)
+    aSupprimer.add(src)
+  }
+
+  for (const arabe of ctx.sources.filter((s) => !s.ignoree && s.nature === 'EFFECTIF_AR')) {
+    const sourceAr = sourceLabel(arabe.fichier, arabe.feuille)
+    const fr = ctx.sources
+      .filter((s) => !s.ignoree && s.fichier === arabe.fichier && s.nature === 'EFFECTIF_DIR')
+      .sort((a, b) => b.rang - a.rang)[0]
+    if (!fr) continue
+    const sourceFr = sourceLabel(fr.fichier, fr.feuille)
+
+    const parCode = new Map<string, number[]>()
+    for (const ligne of lignesDe(sourceFr)) {
+      const code = codeDe(sourceFr, ligne)
+      parCode.set(code, [...(parCode.get(code) ?? []), ligne])
+    }
+    const dejaUtilises = new Set<number>()
+    for (const ligneAr of lignesDe(sourceAr)) {
+      const groupe = parCode.get(codeDe(sourceAr, ligneAr)) ?? []
+      const ligneFr = groupe.find((n) => !dejaUtilises.has(n))
+      if (ligneFr === undefined) continue
+      dejaUtilises.add(ligneFr)
+      const src = parLigne.get(`${sourceAr}#${ligneAr}`)
+      const cible = parLigne.get(`${sourceFr}#${ligneFr}`)
+      if (src && cible && src !== cible && src.cle.startsWith('AR')) fusionner(src, cible)
+    }
+  }
+
+  // Les feuilles arabes sans vis-à-vis français sont rapprochées par date et structure.
+  const index = new Map<string, CadreInterne[]>()
+  for (const c of ctx.cadres) {
+    if (c.cle.startsWith('AR')) continue
+    const date = meilleureValeur(c, 'dateNaissance')?.valeur
+    if (!date) continue
+    const aff = c.affectations.length ? c.affectations.reduce((a, b) => (b.rang > a.rang ? b : a)) : null
+    const structure = resoudreStructure(aff?.structureNom ?? meilleureValeur(c, 'structureNom')?.valeur ?? null)
+    const cle = `${date}|${structure?.cle ?? ''}`
+    index.set(cle, [...(index.get(cle) ?? []), c])
+  }
+  for (const src of ctx.cadres.filter((c) => c.cle.startsWith('AR') && !aSupprimer.has(c))) {
+    const date = meilleureValeur(src, 'dateNaissance')?.valeur
+    if (!date) continue
+    const aff = src.affectations.length ? src.affectations.reduce((a, b) => (b.rang > a.rang ? b : a)) : null
+    const structure = resoudreStructure(aff?.structureNom ?? meilleureValeur(src, 'structureNom')?.valeur ?? null)
+    const groupe = index.get(`${date}|${structure?.cle ?? ''}`) ?? []
+    const cible = groupe.find((c) => !aSupprimer.has(c))
+    if (cible) fusionner(src, cible)
+  }
+
+  if (!aSupprimer.size) return
+  ctx.cadres = ctx.cadres.filter((c) => !aSupprimer.has(c))
+  for (const e of ctx.evenements) if (remplacements.has(e.cadreId)) e.cadreId = remplacements.get(e.cadreId)!
+  for (const g of ctx.conges) if (remplacements.has(g.cadreId)) g.cadreId = remplacements.get(g.cadreId)!
 }
 
 /** Liste les classeurs source d'un dossier, triés par nom. */
@@ -483,30 +646,33 @@ export async function importerDossier(
       for (const ligne of table.lignes) {
         const d = lireLigne(table, ligne, regle.nature)
         if (!d.nom && !d.prenom && !d.nomComplet && !d.nomAr) continue
+        let cadre: CadreInterne | null = null
         switch (regle.nature) {
           case 'NOMINATION_SD':
           case 'INTERIM_SD':
           case 'NOMINATION_DIR':
           case 'CONFIRMATION_SD':
             if (!d.nom && !d.prenom && !d.nomComplet) continue
-            traiterEvenement(ctx, d, regle.nature, source, regle.rang, ws.name)
+            cadre = traiterEvenement(ctx, d, regle.nature, source, regle.rang, ws.name)
             break
           case 'CONGE':
             if (!d.nom && !d.prenom && !d.nomComplet) continue
-            traiterConge(ctx, d, source, regle.rang, ws.name)
+            cadre = traiterConge(ctx, d, source, regle.rang, ws.name)
             break
           case 'CES':
           case 'EFFECTIF_DIR':
           case 'EFFECTIF_SD':
           case 'EFFECTIF_MIXTE':
           case 'EFFECTIF_AR':
-            traiterEffectif(ctx, d, regle.nature, source, regle.rang)
+            cadre = traiterEffectif(ctx, d, regle.nature, source, regle.rang)
             break
         }
+        if (cadre) enregistrerLigne(ctx, cadre, source, ligne.numero, d.code)
       }
     }
   }
 
+  fusionnerListesArabes(ctx)
   const { cadres, conflits } = construireCadres(ctx)
   const jeu: Jeu = {
     cadres,
@@ -560,12 +726,15 @@ function construireCadres(ctx: Contexte): { cadres: Cadre[]; conflits: Conflit[]
     const aff = c.affectations.length
       ? c.affectations.reduce((a, b) => (b.rang > a.rang ? b : a))
       : null
-    const structure = aff?.structureNom ? resoudreStructure(aff.structureNom) : null
+    const structure = (aff?.structureNom ? resoudreStructure(aff.structureNom) : null)
+      ?? (structureNom ? resoudreStructure(structureNom) : null)
     if (structure) enregistrerStructure(ctx, structure)
-    const np = normaliserPoste(aff?.posteBrut ?? poste)
+    const posteFinal = aff?.posteBrut ?? poste
+    const np = normaliserPoste(posteFinal)
 
     // Conflits : valeurs divergentes pour un même champ, la plus prioritaire étant retenue.
     for (const champ of CHAMPS_SUIVIS) {
+      if (CHAMPS_SANS_CONFLIT.has(champ)) continue
       const valeursDistinctes = new Map<string, Fait[]>()
       for (const f of c.faits.filter((x) => x.champ === champ)) {
         const k = cleLettres(f.valeur) || cleArabe(f.valeur)
@@ -598,18 +767,23 @@ function construireCadres(ctx: Contexte): { cadres: Cadre[]; conflits: Conflit[]
 
     const affectation: Affectation | null = aff && (aff.structureNom || aff.posteBrut) ? {
       structureId: idStructure(ctx, structure),
-      structureNom: structure?.nom ?? aff.structureNom,
-      poste: np?.libelle ?? aff.posteBrut,
+      structureNom: structureNom ?? aff.structureNom,
+      poste: posteFinal,
       posteCode: np?.code ?? aff.posteCode,
       domaine: np?.domaine ?? aff.domaine,
-      typePoste: np?.type ?? aff.typePoste,
+      // Le type de la source retenue fait foi, même si le libellé littéral du
+      // poste contient « S/D » ou « DIRECTEUR » ; les autres sources gardent
+      // leur type calculé.
+      typePoste: aff?.typePoste === 'DIRECTEUR' || aff?.typePoste === 'SOUS_DIRECTEUR'
+        ? aff.typePoste
+        : np?.type ?? aff?.typePoste ?? 'AUTRE',
       dateOccupation: aff.dateOccupation,
       reference: aff.reference,
       interimaire: aff.interimaire,
       source: aff.source
     } : null
 
-    const observations = [...new Set(c.faits.filter((f) => f.champ === 'observations').map((f) => f.valeur))]
+    const observations = get('observations')?.valeur ?? null
     cadres.push({
       id: c.id,
       cle: c.cle,
@@ -623,12 +797,16 @@ function construireCadres(ctx: Contexte): { cadres: Cadre[]; conflits: Conflit[]
       dateRetraite,
       diplome: get('diplome')?.valeur ?? null,
       catSec: get('catSec')?.valeur ?? null,
+      numero: get('numero')?.valeur ?? null,
+      grade: get('grade')?.valeur ?? null,
+      age: get('age')?.valeur ?? null,
+      agenceOrigine: get('agenceOrigine')?.valeur ?? null,
       telephone: get('telephone')?.valeur ?? null,
       dateConfirmation: get('dateConfirmation')?.valeur ?? null,
       sanctions: get('sanctions')?.valeur ?? null,
       postePrecedent: get('postePrecedent')?.valeur ?? null,
       boite: c.boite,
-      observations: observations.length ? observations.join(' | ') : null,
+      observations,
       notes: c.note,
       enPoste,
       affectation,

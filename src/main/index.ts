@@ -6,10 +6,9 @@ import ExcelJS from 'exceljs'
 import type { Affectation, Jeu, CadresubApi, ModificationCadre, RapportImport } from '@shared/types'
 import { importerDossier, listerFichiersSource } from './etl/import'
 
-// Classeur illisible et ancienne copie des 11 wilayas (remplacée par la version "(1)").
+// Classeur illisible fourni dans l'ancien dossier ; exclu s'il réapparaît.
 const SOURCES_EXCLUES_DEFAUT = [
-  'Liste Nominative des Directeurs d_Agences et d_Etablissements CNAS.xlsx',
-  'ETAT DES ONZES WILAYAS CREES.xlsx'
+  'Liste Nominative des Directeurs d_Agences et d_Etablissements CNAS.xlsx'
 ]
 
 const CANAL = {

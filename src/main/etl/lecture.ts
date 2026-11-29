@@ -5,6 +5,7 @@ import { cleLettres, versIsoDate } from './referentiel'
 
 export type Champ =
   | 'NUMERO'
+  | 'BOITE'
   | 'CODE'
   | 'STRUCTURE'
   | 'WILAYA_ORIGINE'
@@ -14,6 +15,7 @@ export type Champ =
   | 'SEXE_M'
   | 'SEXE_F'
   | 'POSTE'
+  | 'POSTE_ACTUEL'
   | 'CATSEC'
   | 'DATE_NOMINATION'
   | 'DATE_CONFIRMATION'
@@ -98,6 +100,7 @@ type Alias = [RegExp, Champ]
 
 const ALIAS: Alias[] = [
   [/^N$|NUMERO|ORDRE/, 'NUMERO'],
+  [/^BTEN$|^BTE$|^BOITE$|^BOITEN$/, 'BOITE'],
   [/^CODEAGENCE$|^CODEW$|^CODEWILAYA$|^CODE$|^W$|^CODEAG$/ , 'CODE'],
   [/^WILAYA$|^AGENCE$|AGENCEETETABLISSEMENT|AGENCESETETABLISSEMENTS|AGENCEOUETABLISSEMENT|ETABLISSEMENT|STRUCTURE|AGENCES/, 'STRUCTURE'],
   [/AGENCEDORIGINE|AGENCEORIGINE/, 'WILAYA_ORIGINE'],
@@ -106,19 +109,21 @@ const ALIAS: Alias[] = [
   [/^NOM$/, 'NOM'],
   [/^SEXEM$|^M$/, 'SEXE_M'],
   [/^SEXEF$|^F$/, 'SEXE_F'],
-  [/^POSTE$|^POSTECONCERNE$|POTEOCCUPE|POSTEOCCUPE|POSTEDETRAVAILACTUEL|DERNIERPOSTEOCCUPE/, 'POSTE'],
+  // Le poste courant est prioritaire sur « dernier poste occupé » (historique).
+  [/ACTUELLEMENT|POSTEDETRAVAILACTUEL|POSTEACTUEL|POSTECOURANT/, 'POSTE_ACTUEL'],
+  [/^POSTE$|^POSTECONCERNE$|POTEOCCUPE|POSTEOCCUPE|DERNIERPOSTEOCCUPE/, 'POSTE'],
   [/CATSECT|^CS$|CATS|CATSECTION|^CAT$/, 'CATSEC'],
-  [/DATEDENOMINATION|DATEDEDECISION/, 'DATE_NOMINATION'],
+  [/DATEDENOMINATION|DATEDEDECISION|^DATE$/, 'DATE_NOMINATION'],
   [/DATEDECONFIRMATION/, 'DATE_CONFIRMATION'],
   [/DATEDEREUNION/, 'DATE_REUNION'],
-  [/DATENAISS|DATEDENAISSANCE|DATENAIS/, 'DATE_NAISSANCE'],
-  [/DATERECREUT|DATEDERECRUTEMENT/, 'DATE_RECRUTEMENT'],
-  [/DATERETRAITE|DATEMISEENRETRAITE|DATEDEMISEARETRAITE/, 'DATE_RETRAITE'],
+  [/DATENAISS|DATEDENAISS|DATEDENAIS|DATEDENAISSANCE|DATENAIS/, 'DATE_NAISSANCE'],
+  [/DATERECREUT|DATEDERECRUT|DATERECRUT|DATERECRUTEMENT|DATEDERECRUTEMENT/, 'DATE_RECRUTEMENT'],
+  [/DATERETRAITE|DATEDERETRAITE|DATEMISEENRETRAITE|DATEDEMISEARETRAITE|DATEDEMISEENRETRAITE/, 'DATE_RETRAITE'],
   [/DATEDOCCUPATION|DATEDOCUPATION|DATEDEPRISEDESERVICE/, 'DATE_OCCUPATION'],
-  [/^PROFIL$|^DIPLOME$|DIPLOMENIVEAU|TITREOUDIPLOME|TITRESDIPLOMES|NIVEAUDIPLOME/, 'DIPLOME'],
+  [/^PROFIL$|^DIPLOME$|DIPLOMENIVEAU|TITRESOUDIPLOMES?|TITREOUDIPLOMES?|TITRESDIPLOMES|NIVEAUDIPLOME/, 'DIPLOME'],
   [/^GRADE$|^NIVEAU$/, 'GRADE'],
   [/REFERENCE|REFERENCES|^REF$|^REFDECISION$/, 'REFERENCE'],
-  [/OBSERVATION|^OBS$|^REMARQUE$/, 'OBSERVATIONS'],
+  [/OBSERVATION|OBSEVATIONS|^OBS$|^REMARQUE$/, 'OBSERVATIONS'],
   [/SANCTION/, 'SANCTIONS'],
   [/^AGE$/, 'AGE'],
   [/DATEDEDEPART|DATEDUDEPART|DATEDEPART|DATEDUCONGE/, 'DATE_DEPART'],
@@ -139,6 +144,8 @@ const ALIAS: Alias[] = [
 ]
 
 const ALIAS_AR: Alias[] = [
+  // « رمز الولاية » contient « الولاية » : tester le code avant la structure.
+  [/رقمالولايه|رمزالولايه/, 'CODE'],
   [/الوكاله|الهيئه|الولايه/, 'STRUCTURE'],
   [/اللقبوالاسم|الاسمواللقب|الاسم/, 'NOM_COMPLET'],
   [/تاريخالميلاد/, 'DATE_NAISSANCE'],
@@ -148,8 +155,7 @@ const ALIAS_AR: Alias[] = [
   [/المنصبالعاليالمشغول|المنصب/, 'POSTE'],
   [/الشهاداتالمتحصلعليها|الشهادات|الشهاده/, 'DIPLOME'],
   [/ملاحظات/, 'OBSERVATIONS'],
-  [/مرجعقرارالتعيين|مرجعالقرار/, 'REFERENCE'],
-  [/رقمالولايه/, 'CODE']
+  [/مرجعقرارالتعيين|مرجعالقرار/, 'REFERENCE']
 ]
 
 /** Associe un libellé d'en-tête à un champ du modèle. */
@@ -217,6 +223,12 @@ export function lireTable(ws: ExcelJS.Worksheet, ligneEnteteForcee?: number): Ta
       continue
     }
     if (cleEntete(nonVides.join('|')) === cleEnt) continue
+    // Titres de section fusionnés sur plusieurs colonnes : même texte répété,
+    // par exemple « Directeurs au niveau des agences sans poste ».
+    if (nonVides.length > 1 && new Set(nonVides).size === 1) continue
+    // En-têtes répétés au milieu d'une feuille (nouvelle section) : au moins
+    // deux libellés de colonne reconnus dans la ligne.
+    if (nonVides.filter((v) => champDepuisLibelle(v)).length >= 2) continue
     if (/^(TOTAL|TOTAUX|SOUS TOTAL|GRAND TOTAL)/i.test(nonVides[0])) continue
     const aNom = (colonnes.get('NOM_COMPLET') ?? []).some((i) => textes[i]) ||
       (colonnes.get('NOM') ?? []).some((i) => textes[i]) ||
